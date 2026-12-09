@@ -58,11 +58,17 @@ docker run -p 8080:8080 docker.gbif.org/matching-ws:xcol-amd64-latest
 - **Start-up:** the first task on each executor waits (up to `--service-timeout-minutes`) until
   `/v2/species/match/metadata` answers. The index opens in about 10 s; the 4 GB image pull on a fresh
   node takes longer.
-- **Sizing:** each Spark task makes one request at a time, so `spark.executor.cores` is the number of
-  concurrent requests each sidecar sees. Give the sidecar a similar number of CPUs. It runs with `-Xmx4g`
-  and memory-maps a ~1.9 GB index; 8Gi is enough. The executor memory limit (`executor.config.resources`)
-  covers the whole pod, so it is the Spark executor (heap + overhead) plus the sidecar's 8Gi. On a 6-core laptop one container answered ~90
-  requests/s at 16 concurrent requests. Use that as a rough guide, not a cluster benchmark.
+- **Sizing:** the sidecar is the bottleneck, not Spark. On test, an 8-core sidecar was saturated
+  (~860 lookups/s) by 8 tasks while Spark used ~0.6 cores. Each task makes one request at a time, so
+  `spark.executor.cores` is the number of concurrent lookups: set it to about the sidecar's cores, keep
+  Spark's real CPU (`spark.kubernetes.executor.request/limit.cores`, `executor.config.resources.cpu`) small,
+  and give the cores to the sidecar. The sidecar runs with `-Xmx4g` and memory-maps a ~1.9 GB index; 8Gi
+  is enough. The executor memory limit (`executor.config.resources`) covers the whole pod: the Spark
+  executor (heap + overhead) plus the sidecar's 8Gi.
+- **Request logging:** matching-ws logs every request at INFO. The manifests turn this off with
+  `EXTRA_RUN_ARGS=--logging.level.life.catalogue.matching.controller.MatchController=WARN`, which the
+  image appends to its java command. A `LOGGING_LEVEL_...` environment variable does not work for this
+  logger.
 - **Failures:** connection errors and 5xx/429 responses are retried (`--request-retries`), then the task
   fails, so nothing partial is committed. Executor pods are not restarted, so if a sidecar dies, its
   executor's tasks fail and Spark retries them elsewhere (`spark.task.maxFailures=4`). A 4xx (or a 5xx

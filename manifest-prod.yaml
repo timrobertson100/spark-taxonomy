@@ -90,14 +90,18 @@ spec:
     "spark.executor.memoryOverheadFactor": "0.25"
 
     "spark.executor.instances": "16"
-    # Each task makes one lookup at a time, so executor cores = concurrent lookups per sidecar.
-    # Pod: 16 cores for Spark, plus 16 cores + 8Gi for the sidecar. The executor memory limit
-    # (executor.config.resources) is for the whole pod: 20Gi Spark (heap + 25% overhead) + 8Gi sidecar = 28Gi.
+    # The matching-ws sidecar is the bottleneck, not Spark: on test, an 8-core sidecar was saturated by
+    # 8 tasks while Spark used ~0.6 cores. So spark.executor.cores sets the number of tasks, i.e.
+    # concurrent lookups (about one per sidecar core), while Spark's real CPU request is kept small
+    # and the cores go to the sidecar.
+    # Pod CPU: Spark 4 (limit 6) + sidecar 26 = 32 max.
+    # The executor memory limit (executor.config.resources) is for the whole pod:
+    # 20Gi Spark (heap + 25% overhead) + 8Gi sidecar = 28Gi.
     # spark.executor.memory stays explicit so the heap does not grow into the sidecar's share.
-    "spark.executor.cores": "16"
+    "spark.executor.cores": "26"
     "spark.task.cpus": "1"
-    "spark.kubernetes.executor.request.cores": "16"
-    "spark.kubernetes.executor.limit.cores": "16"
+    "spark.kubernetes.executor.request.cores": "4"
+    "spark.kubernetes.executor.limit.cores": "6"
     "spark.executor.memory": "16G"
     "spark.dynamicAllocation.enabled": "false"
     "spark.speculation": "false"
@@ -221,17 +225,23 @@ spec:
             resources:
               # The image runs with -Xmx4g (ZGC) and memory-maps a ~1.9 GB index
               requests:
-                cpu: "16"
+                cpu: "26"
                 memory: 8Gi
               limits:
-                cpu: "16"
+                cpu: "26"
                 memory: 8Gi
+            env:
+              # Stop the per-request INFO log line (~860 lines/s per pod). An env var such as
+              # LOGGING_LEVEL_... does not work: logback.xml sets this logger explicitly and Spring
+              # lowercases env var logger names. EXTRA_RUN_ARGS is appended to the java command.
+              - name: EXTRA_RUN_ARGS
+                value: "--logging.level.life.catalogue.matching.controller.MatchController=WARN"
     replicas: 16
     config:
       resources:
         cpu:
-          min: "16"
-          max: "16"
+          min: "4"
+          max: "6"
         memory:
           # Whole pod: Spark executor (20Gi) + matching-ws sidecar (8Gi)
           limit: "28Gi"

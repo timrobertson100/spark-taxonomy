@@ -41,8 +41,8 @@ spec:
     - "--partitions"
     - "200"
     # Trial run: uncomment to match only a sample
-    - "--limit"
-    - "10000"
+    #- "--limit"
+    #- "10000"
   sparkConf:
     # Iceberg catalog named "iceberg" (iceberg.test.* tables), backed by the Hive metastore in hive-site.xml
     "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions"
@@ -93,14 +93,18 @@ spec:
     "spark.executor.memoryOverheadFactor": "0.25"
 
     "spark.executor.instances": "8"
-    # Each task makes one lookup at a time, so executor cores = concurrent lookups per sidecar.
-    # Pod: 8 cores for Spark, plus 8 cores + 8Gi for the sidecar. The executor memory limit
-    # (executor.config.resources) is for the whole pod: 10Gi Spark (heap + 25% overhead) + 8Gi sidecar = 18Gi.
+    # The matching-ws sidecar is the bottleneck, not Spark: on test, an 8-core sidecar was saturated by
+    # 8 tasks while Spark used ~0.6 cores. So spark.executor.cores sets the number of tasks, i.e.
+    # concurrent lookups (about one per sidecar core), while Spark's real CPU request is kept small
+    # and the cores go to the sidecar.
+    # Pod CPU: Spark 2 (limit 4) + sidecar 12 = 16 max.
+    # The executor memory limit (executor.config.resources) is for the whole pod:
+    # 10Gi Spark (heap + 25% overhead) + 8Gi sidecar = 18Gi.
     # spark.executor.memory stays explicit so the heap does not grow into the sidecar's share.
-    "spark.executor.cores": "8"
+    "spark.executor.cores": "12"
     "spark.task.cpus": "1"
-    "spark.kubernetes.executor.request.cores": "8"
-    "spark.kubernetes.executor.limit.cores": "8"
+    "spark.kubernetes.executor.request.cores": "2"
+    "spark.kubernetes.executor.limit.cores": "4"
     "spark.executor.memory": "8G"
     "spark.dynamicAllocation.enabled": "false"
     "spark.speculation": "false"
@@ -224,17 +228,23 @@ spec:
             resources:
               # The image runs with -Xmx4g (ZGC) and memory-maps a ~1.9 GB index
               requests:
-                cpu: "8"
+                cpu: "12"
                 memory: 8Gi
               limits:
-                cpu: "8"
+                cpu: "12"
                 memory: 8Gi
+            env:
+              # Stop the per-request INFO log line (~860 lines/s per pod). An env var such as
+              # LOGGING_LEVEL_... does not work: logback.xml sets this logger explicitly and Spring
+              # lowercases env var logger names. EXTRA_RUN_ARGS is appended to the java command.
+              - name: EXTRA_RUN_ARGS
+                value: "--logging.level.life.catalogue.matching.controller.MatchController=WARN"
     replicas: 8
     config:
       resources:
         cpu:
-          min: "8"
-          max: "8"
+          min: "2"
+          max: "4"
         memory:
           # Whole pod: Spark executor (10Gi) + matching-ws sidecar (8Gi)
           limit: "18Gi"
