@@ -48,6 +48,8 @@ own matcher at `localhost:8080`, with no shared service to scale or overload. Lo
 docker run -p 8080:8080 docker.gbif.org/matching-ws:xcol-amd64-latest
 ```
 
+- **Registry:** the cluster pulls the image through the mirror, `docker-mirror.gbif.org/matching-ws:<tag>`
+  (the same image and tag as on `docker.gbif.org`).
 - **Image architecture:** use an `amd64` tag on x86 nodes. The `xcol-arm64-*` images only run on ARM nodes.
 - **Pin the tag:** the manifests use a dated tag (`xcol-amd64-316691-20261127-180316`, COL26.10 XR) and
   `--matcher-version xcol-316691-20261127`. When you move to a newer index, change both. Reruns with the
@@ -58,7 +60,8 @@ docker run -p 8080:8080 docker.gbif.org/matching-ws:xcol-amd64-latest
   node takes longer.
 - **Sizing:** each Spark task makes one request at a time, so `spark.executor.cores` is the number of
   concurrent requests each sidecar sees. Give the sidecar a similar number of CPUs. It runs with `-Xmx4g`
-  and memory-maps a ~1.9 GB index; 8Gi is enough. On a 6-core laptop one container answered ~90
+  and memory-maps a ~1.9 GB index; 8Gi is enough. The executor memory limit (`executor.config.resources`)
+  covers the whole pod, so it is the Spark executor (heap + overhead) plus the sidecar's 8Gi. On a 6-core laptop one container answered ~90
   requests/s at 16 concurrent requests. Use that as a rough guide, not a cluster benchmark.
 - **Failures:** connection errors and 5xx/429 responses are retried (`--request-retries`), then the task
   fails, so nothing partial is committed. Executor pods are not restarted, so if a sidecar dies, its

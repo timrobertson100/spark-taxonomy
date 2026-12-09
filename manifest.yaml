@@ -94,7 +94,9 @@ spec:
 
     "spark.executor.instances": "8"
     # Each task makes one lookup at a time, so executor cores = concurrent lookups per sidecar.
-    # Pod: 8 cores + 10Gi for Spark, plus 8 cores + 8Gi for the sidecar.
+    # Pod: 8 cores for Spark, plus 8 cores + 8Gi for the sidecar. The executor memory limit
+    # (executor.config.resources) is for the whole pod: 10Gi Spark (heap + 25% overhead) + 8Gi sidecar = 18Gi.
+    # spark.executor.memory stays explicit so the heap does not grow into the sidecar's share.
     "spark.executor.cores": "8"
     "spark.task.cpus": "1"
     "spark.kubernetes.executor.request.cores": "8"
@@ -214,7 +216,7 @@ spec:
         # Spark retries them on other executors.
         containers:
           - name: matching-ws
-            image: docker.gbif.org/matching-ws:xcol-amd64-316691-20261127-180316
+            image: docker-mirror.gbif.org/matching-ws:xcol-amd64-316691-20261127-180316
             imagePullPolicy: IfNotPresent
             ports:
               - name: matching-ws
@@ -234,7 +236,8 @@ spec:
           min: "8"
           max: "8"
         memory:
-          limit: "10Gi"
+          # Whole pod: Spark executor (10Gi) + matching-ws sidecar (8Gi)
+          limit: "18Gi"
       logging:
         enableVectorAgent: true
         containers:
