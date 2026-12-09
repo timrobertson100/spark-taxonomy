@@ -56,6 +56,10 @@ public final class TaxonomyMatchJob {
     LOG.info("Starting with {}", cfg);
 
     SparkSession spark = SparkSession.builder().appName("spark-taxonomy").getOrCreate();
+    // With 18 aliased verbatim columns, the not-all-null filter (coalesce(...) IS NOT NULL) makes
+    // the optimizer's constraint inference grow combinatorially: the driver spins in planning for
+    // many minutes and no tasks start. Inferred constraints add nothing to this plan.
+    spark.conf().set("spark.sql.constraintPropagation.enabled", "false");
 
     spark.sql(
         String.format(

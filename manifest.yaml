@@ -41,8 +41,8 @@ spec:
     - "--partitions"
     - "200"
     # Trial run: uncomment to match only a sample
-    #- "--limit"
-    #- "100000"
+    - "--limit"
+    - "10000"
   sparkConf:
     # Iceberg catalog named "iceberg" (iceberg.test.* tables), backed by the Hive metastore in hive-site.xml
     "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions"
